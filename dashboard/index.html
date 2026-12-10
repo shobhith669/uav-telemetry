@@ -260,7 +260,7 @@
       <!-- ===== MAP: the track on a grid (or online tiles), then three panels ===== -->
       <div class="left" id="pane-map" hidden>
 
-        <section class="mapsec" aria-label="Flight track map">
+        <section class="mapsec" id="mapsec" aria-label="Flight track map">
           <div class="mapvp" id="mapvp"></div>
           <div class="veil" id="mapveil" hidden><span id="mapveilText">NO DATA</span></div>
 
@@ -277,8 +277,17 @@
           <div class="mhud m-tr">
             <div class="hbox tools">
               <div class="trow"><span class="lbl">BASE</span>
-                <button class="bb sq on" type="button" data-base="grid" aria-pressed="true">GRID</button>
-                <button class="bb sq" type="button" data-base="tiles" aria-pressed="false">TILES</button>
+                <span class="bgrp">
+                  <button class="bb sq on" type="button" data-base="grid" aria-pressed="true">GRID</button>
+                  <button class="bb sq" type="button" data-base="local" aria-pressed="false">LOCAL</button>
+                  <button class="bb sq" type="button" data-base="tiles" aria-pressed="false">TILES</button>
+                  <button class="bb sq" type="button" data-base="google" aria-pressed="false">GOOGLE</button>
+                </span>
+              </div>
+              <div class="trow" id="gtypeRow" hidden><span class="lbl">TYPE</span>
+                <button class="bb sq" type="button" data-gtype="roadmap" aria-pressed="false">ROAD</button>
+                <button class="bb sq on" type="button" data-gtype="satellite" aria-pressed="true">SAT</button>
+                <button class="bb sq" type="button" data-gtype="hybrid" aria-pressed="false">HYBRID</button>
               </div>
               <div class="trow"><span class="lbl">VIEW</span>
                 <button class="bb sq on" type="button" data-view="follow" aria-pressed="true">FOLLOW</button>
@@ -411,6 +420,7 @@
 </div>
 <script src="/static/vendor/echarts.min.js"></script>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/vendor/leaflet/Leaflet.GoogleMutant.js"></script>
 <script src="/static/graphs.js"></script>
 <script src="/static/map.js"></script>
 <script src="/static/app.js"></script>

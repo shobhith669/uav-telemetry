@@ -15,6 +15,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend.app.mapconfig import KEY_FILE, load_google_key
 from backend.app.pipeline import Pipeline
 
 DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "dashboard"
@@ -128,6 +129,12 @@ def create_app(udp_port: int = UDP_PORT) -> FastAPI:
     async def thresholds():
         # The same limits the alert engine uses (config/thresholds.yaml), so the graphs can draw them
         return app.state.pipeline.anomaly.cfg
+
+    @app.get("/api/map-config")
+    async def map_config():
+        # The Google Maps key, if you have set one up (see backend/app/mapconfig.py). Read on every request,
+        # so pasting a key into config/google_maps_key.txt works after a page refresh, with no restart.
+        return {"google_maps_key": load_google_key(KEY_FILE)}
 
     @app.get("/")
     async def index():

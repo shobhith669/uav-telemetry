@@ -6,7 +6,8 @@
    - the flight track, one point per GPS update (about once a second), with gaps where the GPS fix was lost
    - HOME (the first GPS position this page has seen), distance rings around it, and the drone's marker
    - alert pins: a flag where each active alert began
-   - a metre grid as the base map (works with no internet), or real map tiles when you are online
+   - a metre grid as the base map (works with no internet), real map tiles (OpenStreetMap) when you are online,
+     or Google Maps when you have set up your own key (see the README). If Google fails, the grid comes back by itself.
 
    app.js calls three things:
      FlightMap.add(msg)     for every telemetry message, so the track is collected even while this tab is hidden
@@ -58,7 +59,9 @@ const FlightMap = (() => {
   function fm(m) { return m >= 1000 ? (m / 1000).toFixed(2) + " km" : Math.round(m) + " m"; }
 
   function add(msg) {
-    if (!Number.isFinite(msg.lat) || !Number.isFinite(msg.lon)) return;
+    // No position yet: the GPS never had a fix, so the ESP32 bridge sends 0,0 (or nothing). That is not a place on the map.
+    // If a track already exists, the next real position starts a new line instead of joining across the gap.
+    if (!Number.isFinite(msg.lat) || !Number.isFinite(msg.lon) || (msg.lat === 0 && msg.lon === 0)) { gapPending = pts.length > 0; return; }
     pos = { lat: msg.lat, lon: msg.lon, fix: msg.fix };
     if (msg.heading_deg !== null && msg.heading_deg !== undefined) lastHdg = msg.heading_deg;
     if (msg.fix !== 1) { gapPending = pts.length > 0; return; }   // an old position is not a new track point
@@ -90,6 +93,10 @@ const FlightMap = (() => {
   let drawn = 0, curLine = null, curBucket = -1, drawnMode = "plain";
   let homeDrawn = false, ringLayers = [];
   let tileErrors = 0, tileLoads = 0;
+  // Google Maps: "idle" (never asked), "loading", "ready" or "failed". googleMsg says why it failed.
+  let googleLayer = null, googleType = "satellite", googleStatus = "idle", googleMsg = "", googleApi = null, googleTimer = null;
+  // LOCAL (your own area saved from OpenStreetMap): "idle", "loading", "ready" or "failed". localMsg says why it failed.
+  let localLayer = null, localStatus = "idle", localMsg = "", localBounds = null, localRoads = [], localZoom = null;
   let fitCount = -1, homeCentred = false;
   const pins = new Map();     // alert parameter -> { marker, key }
   const chipsText = { v: "" };
@@ -171,14 +178,17 @@ const FlightMap = (() => {
     tileLayer.on("tileerror", () => { tileErrors++; dirty = true; });
     tileLayer.on("tileload", () => { tileLoads++; dirty = true; });
     if (home) gridLayer.setOrigin(home.lat, home.lon);
-    gridLayer.addTo(map);
+    gridLayer.addTo(map);    // the grid is the starting base (the same call applyBase makes)
 
     ringsGroup = L.layerGroup().addTo(map);
     trackGroup = L.layerGroup().addTo(map);
     dotsGroup = L.layerGroup().addTo(map);
 
     map.on("dragstart", () => setView(null));       // the person is moving the map: stop following
-    map.on("zoomend moveend", () => { dirty = true; updateRings(); });
+    map.on("zoomend moveend", () => {
+      dirty = true; updateRings();
+      if (baseMode === "local" && map.getZoom() !== localZoom) restyleLocal();   // roads keep their real width as you zoom
+    });
     new ResizeObserver(() => { if (visible && map) { map.invalidateSize(); dirty = true; } }).observe($("mapvp"));
     return true;
   }
@@ -317,16 +327,252 @@ const FlightMap = (() => {
     setPressed("data-view", mode || "");
     dirty = true;
   }
-  function setBase(mode) {
-    baseMode = mode;
-    if (map) {
-      if (mode === "tiles") { map.removeLayer(gridLayer); tileLayer.addTo(map); tileErrors = 0; tileLoads = 0; }
-      else { map.removeLayer(tileLayer); gridLayer.addTo(map); }
-      $("mapvp").classList.toggle("tiles", mode === "tiles");
-    }
-    setPressed("data-base", mode);
+  // Which base layer is on the map: only one of grid, local, tiles or Google at a time.
+  function applyBase() {
+    if (!map) return;
+    for (const l of [gridLayer, tileLayer, googleLayer, localLayer]) if (l && map.hasLayer(l)) map.removeLayer(l);
+    if (baseMode === "google" && googleLayer) googleLayer.addTo(map);
+    else if (baseMode === "local" && localLayer) { localLayer.addTo(map); restyleLocal(); }
+    else if (baseMode === "tiles") tileLayer.addTo(map);
+    else gridLayer.addTo(map);               // also while Google or LOCAL is still loading
+    const vp = $("mapvp");
+    vp.classList.toggle("tiles", baseMode === "tiles");
+    vp.classList.toggle("gmap", baseMode === "google");
+    vp.classList.toggle("sat", baseMode === "google" && googleType !== "roadmap");
+    $("mapsec").classList.toggle("gm", baseMode === "google");   // lifts the bottom boxes clear of Google's logo
+    $("gtypeRow").hidden = baseMode !== "google";
+    setPressed("data-base", baseMode);
     dirty = true;
   }
+  function setBase(mode) {                   // the person pressed GRID, LOCAL, TILES or GOOGLE
+    googleMsg = ""; localMsg = "";           // a new choice clears the old complaint
+    if (mode === "google") { chooseGoogle(); return; }
+    if (mode === "local") { chooseLocal(); return; }
+    baseMode = mode;
+    if (mode === "tiles") { tileErrors = 0; tileLoads = 0; }
+    applyBase();
+  }
+
+  // ---------- Google Maps ----------
+  // Google's own code is loaded from Google (it cannot be saved locally) the first time GOOGLE is pressed, never before,
+  // so a page that never uses Google makes no Google request and costs nothing.
+  const problem = (text) => Object.assign(new Error(text), { userText: text });
+  function loadGoogleApi() {
+    if (window.google && window.google.maps && window.google.maps.Map) return Promise.resolve();
+    if (googleApi) return googleApi;
+    googleApi = fetch("/api/map-config").then((r) => r.json(), () => ({})).then((cfg) => {
+      const key = cfg && cfg.google_maps_key;
+      if (!key) throw problem("NO GOOGLE KEY · ADD IT TO config/google_maps_key.txt");
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(problem("GOOGLE MAPS DID NOT LOAD · NO INTERNET?")), 12000);
+        window.__fdrGoogleReady = () => { clearTimeout(timer); resolve(); };   // Google calls this when its code is ready
+        const tag = document.createElement("script");
+        tag.async = true;
+        tag.src = "https://maps.googleapis.com/maps/api/js?key=" + encodeURIComponent(key) + "&callback=__fdrGoogleReady";
+        tag.onerror = () => { clearTimeout(timer); reject(problem("GOOGLE MAPS DID NOT LOAD · NO INTERNET?")); };
+        document.head.appendChild(tag);
+      });
+    });
+    googleApi.catch(() => { googleApi = null; });   // so the next press of GOOGLE tries again
+    return googleApi;
+  }
+  // Google calls this by itself when it does not accept the key (wrong key, billing off, website not allowed ...).
+  window.gm_authFailure = () => googleFail("GOOGLE REJECTED THE KEY · SEE THE README HELP LIST");
+
+  function dropGoogleLayer() {
+    clearTimeout(googleTimer);
+    if (googleLayer && map && map.hasLayer(googleLayer)) map.removeLayer(googleLayer);
+    googleLayer = null;
+  }
+  function googleFail(text) {
+    googleStatus = "failed"; googleMsg = text;
+    dropGoogleLayer();
+    baseMode = "grid";                       // back to the grid, which always works
+    applyBase();
+  }
+  function makeGoogleLayer() {
+    if (!L.gridLayer || typeof L.gridLayer.googleMutant !== "function") { googleFail("GOOGLE PLUGIN MISSING · CHECK dashboard/vendor/leaflet"); return; }
+    dropGoogleLayer();
+    googleStatus = "loading";
+    googleLayer = L.gridLayer.googleMutant({ type: googleType, minZoom: 10, maxZoom: 21 });
+    googleLayer.once("spawned", () => { clearTimeout(googleTimer); googleStatus = "ready"; dirty = true; });
+    googleTimer = setTimeout(() => { if (googleStatus === "loading") googleFail("GOOGLE MAP DID NOT START · PRESS F12 AND LOOK AT THE CONSOLE"); }, 10000);
+    applyBase();
+  }
+  function chooseGoogle() {
+    if (googleStatus === "loading") return;  // already on its way
+    googleStatus = "loading";
+    baseMode = "google";
+    applyBase();                             // the grid stays visible underneath until Google is ready
+    loadGoogleApi().then(() => { if (baseMode === "google") makeGoogleLayer(); else googleStatus = "idle"; },
+      (e) => googleFail(e && e.userText ? e.userText : "GOOGLE MAPS FAILED"));
+  }
+  function setGoogleType(type) {
+    googleType = type;
+    setPressed("data-gtype", type);
+    if (baseMode === "google" && googleLayer) makeGoogleLayer();   // a new layer for the new picture type
+    else applyBase();
+  }
+
+  // ---------- LOCAL: your own testing area, saved from OpenStreetMap ----------
+  // The person exports a small area from openstreetmap.org (an .osm file) and saves it as dashboard/maps/testarea.osm.
+  // This reads that file in the browser and draws its roads, paths, buildings, water and green areas, so it works with no internet.
+  // The data is OpenStreetMap's (free to use if credited), so the credit is shown on the map while LOCAL is on.
+  const LOCAL_URL = "/static/maps/testarea.osm";
+  const ROAD_M = { motorway: 14, trunk: 12, primary: 11, secondary: 9, tertiary: 8, unclassified: 6, residential: 6, living_street: 5, road: 6, service: 4 };
+  const PATHS = ["footway", "path", "pedestrian", "cycleway", "track", "steps", "bridleway", "corridor"];
+  const GREEN = {
+    landuse: ["grass", "forest", "meadow", "recreation_ground", "village_green", "orchard", "greenfield", "cemetery"],
+    leisure: ["park", "garden", "nature_reserve", "playground", "golf_course"],
+    natural: ["wood", "scrub", "grassland", "heath"],
+  };
+  const FAINT_LANDUSE = ["residential", "commercial", "retail", "industrial", "education", "institutional", "construction", "religious"];
+
+  // How to draw one OpenStreetMap feature, from its tags. o = drawing order (low first), null = do not draw it.
+  function classify(t) {
+    if (t.building && t.building !== "no") return { o: 4, area: true, fill: "#263341", line: "#3C4E62" };
+    const hw = t.highway;
+    if (hw) {
+      const base = hw.replace(/_link$/, "");
+      if (ROAD_M[base]) {
+        const w = ROAD_M[base];
+        return { o: 9 + w / 100, road: w, min: 1.5, color: base === "service" ? "#3F5164" : (w >= 8 ? "#6E8197" : "#54677B") };
+      }
+      if (PATHS.includes(hw)) return { o: 8, road: 1.6, min: 1.2, color: "#4A5E73", dash: "4 4" };
+      return null;
+    }
+    if (t.natural === "water" || t.waterway === "riverbank" || t.landuse === "reservoir" || t.landuse === "basin") {
+      return { o: 2, area: true, fill: "#14304A", line: "#25557F" };
+    }
+    if (["river", "stream", "canal", "drain", "ditch"].includes(t.waterway)) {
+      return { o: 6, road: t.waterway === "river" || t.waterway === "canal" ? 6 : 2, min: 1.2, color: "#25557F" };
+    }
+    if (t.railway && !["abandoned", "disused", "proposed", "construction"].includes(t.railway)) {
+      return { o: 7, road: 2, min: 1.5, color: "#5C6E82", dash: "8 6" };
+    }
+    if (["fence", "wall", "retaining_wall", "hedge"].includes(t.barrier)) return { o: 5, road: 0.5, min: 1, color: "#364453", dash: "2 3" };
+    if (["pitch", "stadium", "track"].includes(t.leisure)) return { o: 3, area: true, fill: "#1A3A2A", line: "#2E6B4A" };
+    for (const k of Object.keys(GREEN)) if (GREEN[k].includes(t[k])) return { o: 1, area: true, fill: "#12261C", line: "#1C3B2B" };
+    if (FAINT_LANDUSE.includes(t.landuse) || ["college", "university", "school", "parking"].includes(t.amenity)) {
+      return { o: 0, area: true, fill: "#10161C", line: "#1B2530" };
+    }
+    return null;
+  }
+
+  // Reads the text of an .osm file (OpenStreetMap's XML) and returns { bounds, features }.
+  function parseOsm(text) {
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    const root = doc.documentElement;
+    if (!root || root.nodeName !== "osm" || doc.getElementsByTagName("parsererror").length) {
+      throw problem("LOCAL MAP FILE NOT READABLE · EXPORT IT AGAIN FROM OPENSTREETMAP.ORG");
+    }
+    const tagsOf = (el) => {
+      const t = {};
+      for (const c of el.children) if (c.nodeName === "tag") t[c.getAttribute("k")] = c.getAttribute("v");
+      return t;
+    };
+    const nodes = new Map();
+    for (const n of root.getElementsByTagName("node")) {
+      const la = parseFloat(n.getAttribute("lat")), lo = parseFloat(n.getAttribute("lon"));
+      if (Number.isFinite(la) && Number.isFinite(lo)) nodes.set(n.getAttribute("id"), [la, lo]);
+    }
+    const ways = new Map();
+    for (const w of root.getElementsByTagName("way")) {
+      const ids = [];
+      for (const c of w.children) if (c.nodeName === "nd") ids.push(c.getAttribute("ref"));
+      ways.set(w.getAttribute("id"), { ids, tags: tagsOf(w) });
+    }
+    const features = [];
+    const add = (w, tags) => {
+      const st = classify(tags);
+      if (!st) return;
+      const ll = w.ids.map((id) => nodes.get(id)).filter(Boolean);
+      if (ll.length < 2) return;
+      features.push({ st, ll, closed: w.ids.length > 3 && w.ids[0] === w.ids[w.ids.length - 1] });
+    };
+    for (const w of ways.values()) add(w, w.tags);
+    // Big areas (lakes, parks, large buildings) are often "multipolygon" relations: draw their outer outlines.
+    // (Holes inside them are not cut out.)
+    for (const r of root.getElementsByTagName("relation")) {
+      const t = tagsOf(r);
+      if (t.type !== "multipolygon") continue;
+      for (const m of r.children) {
+        if (m.nodeName !== "member" || m.getAttribute("type") !== "way") continue;
+        const role = m.getAttribute("role");
+        if (role !== "outer" && role !== "") continue;
+        const w = ways.get(m.getAttribute("ref"));
+        if (w) add(w, t);
+      }
+    }
+    if (!features.length) throw problem("LOCAL MAP FILE HAS NOTHING TO DRAW · TRY A BIGGER AREA");
+
+    let bounds;
+    const b = root.getElementsByTagName("bounds")[0];
+    if (b) {
+      const v = ["minlat", "minlon", "maxlat", "maxlon"].map((k) => parseFloat(b.getAttribute(k)));
+      if (v.every(Number.isFinite)) bounds = [[v[0], v[1]], [v[2], v[3]]];
+    }
+    if (!bounds) bounds = L.latLngBounds(features.flatMap((f) => f.ll)).pad(0.02);
+    return { bounds, features };
+  }
+
+  function buildLocal(parsed) {
+    if (!map.getPane("fdrLocal")) { map.createPane("fdrLocal"); map.getPane("fdrLocal").style.zIndex = 250; }   // above the base, below the track
+    const renderer = L.canvas({ pane: "fdrLocal", padding: 0.4 });
+    const base = { renderer, pane: "fdrLocal", interactive: false };
+    const layers = [L.rectangle(parsed.bounds, { ...base, color: "#2B3744", weight: 1, dashArray: "6 6", fill: false })];   // edge of the saved area
+    localRoads = [];
+    parsed.features.sort((a, b) => a.st.o - b.st.o);
+    for (const f of parsed.features) {
+      const st = f.st;
+      let layer;
+      if (st.area && f.closed) layer = L.polygon(f.ll, { ...base, color: st.line, weight: 1, fill: true, fillColor: st.fill, fillOpacity: 1 });
+      else if (st.area) layer = L.polyline(f.ll, { ...base, color: st.line, weight: 1 });
+      else {
+        layer = L.polyline(f.ll, { ...base, color: st.color, weight: st.min, lineCap: "round", lineJoin: "round", dashArray: st.dash });
+        localRoads.push({ layer, m: st.road, min: st.min });
+      }
+      layers.push(layer);
+    }
+    localLayer = L.layerGroup(layers);
+    localBounds = L.latLngBounds(parsed.bounds);
+  }
+  // Roads are drawn as wide on screen as they are wide on the ground (a 6 m road at 0.5 m per pixel is 12 px), never thinner than "min".
+  function restyleLocal() {
+    if (!map || !localRoads.length) return;
+    localZoom = map.getZoom();
+    const mpp = mPerPxNow();
+    for (const r of localRoads) r.layer.setStyle({ weight: clamp(r.m / mpp, r.min, 70) });
+  }
+  function localFail(text) {
+    localStatus = "failed"; localMsg = text;
+    if (baseMode === "local") baseMode = "grid";   // back to the grid, which always works
+    applyBase();
+  }
+  function chooseLocal() {
+    if (!map) return;
+    if (localLayer) { baseMode = "local"; applyBase(); return; }   // already read this page load
+    if (localStatus === "loading") return;
+    localStatus = "loading";
+    baseMode = "local";
+    applyBase();                              // the grid stays under until the file is ready
+    fetch(LOCAL_URL, { cache: "no-cache" })
+      .then((r) => {
+        if (!r.ok) throw problem("NO LOCAL MAP · SAVE YOUR AREA AS dashboard/maps/testarea.osm");
+        return r.text();
+      })
+      .then((text) => {
+        buildLocal(parseOsm(text));
+        localStatus = "ready";
+        if (baseMode === "local") {
+          applyBase();
+          if (!pos) map.fitBounds(localBounds, { padding: [40, 40], maxZoom: 19, animate: false });   // no GPS yet: show the saved area
+        }
+        dirty = true;
+      })
+      .catch((e) => localFail(e && e.userText ? e.userText : "LOCAL MAP FAILED · PRESS F12 AND LOOK AT THE CONSOLE"));
+  }
+
   function setTrail(mode) {
     trailMode = mode;
     setPressed("data-trail", mode);
@@ -386,6 +632,14 @@ const FlightMap = (() => {
     for (const a of (c.alerts || []).slice(0, 2)) list.push([a.severity === "CRITICAL" ? "c" : "w", a.severity + " · " + a.message]);
     if (c.live && pos && pos.fix !== 1) list.push(["c", "NO GPS FIX · MARKER SHOWS THE LAST KNOWN POSITION"]);
     if (!pos) list.push(["n", "WAITING FOR THE FIRST GPS POSITION"]);
+    if (baseMode === "google" && googleStatus === "loading") list.push(["n", "LOADING GOOGLE MAPS…"]);
+    if (googleMsg) list.push(["c", googleMsg + " · USING GRID"]);
+    if (localMsg) list.push(["c", localMsg + " · USING GRID"]);
+    if (baseMode === "local" && localStatus === "loading") list.push(["n", "LOADING LOCAL MAP…"]);
+    if (baseMode === "local" && localLayer) {
+      list.push(["n", "© OPENSTREETMAP CONTRIBUTORS · ODBL · OPENSTREETMAP.ORG/COPYRIGHT"]);
+      if (pos && localBounds && !localBounds.contains([pos.lat, pos.lon])) list.push(["w", "DRONE IS OUTSIDE THE SAVED MAP AREA"]);
+    }
     if (baseMode === "tiles") {
       list.push(["n", tileErrors > 2 && tileLoads === 0
         ? "MAP TILES NOT LOADING · NO INTERNET? USE GRID"
@@ -422,7 +676,7 @@ const FlightMap = (() => {
     visible = true;
     if (!ensureMap()) return;
     map.invalidateSize();
-    setBase(baseMode);
+    applyBase();
     homeCentred = false; fitCount = -1;
     paint();
   }
@@ -435,6 +689,7 @@ const FlightMap = (() => {
       setView(b.getAttribute("data-view"));
       if (map && visible) paint();
     }));
+    document.querySelectorAll("[data-gtype]").forEach((b) => b.addEventListener("click", () => setGoogleType(b.getAttribute("data-gtype"))));
     document.querySelectorAll("[data-trail]").forEach((b) => b.addEventListener("click", () => setTrail(b.getAttribute("data-trail"))));
     $("zoomIn").addEventListener("click", () => { if (map) { if (viewMode === "fit") setView(null); map.zoomIn(); } });
     $("zoomOut").addEventListener("click", () => { if (map) { if (viewMode === "fit") setView(null); map.zoomOut(); } });

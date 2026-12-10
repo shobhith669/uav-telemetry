@@ -472,6 +472,12 @@ button { font-family: inherit; }
 .lfm { background: none; border: 0; }
 .rg-label { white-space: nowrap; padding: 0 4px; font-size: 9.5px; line-height: 13px; letter-spacing: .08em; color: var(--dim); background: #0B0F13; transform: translate(-50%, -50%); }
 .tiles .rg-label { background: #1A2129; }
+/* GOOGLE base. Google's logo (bottom left) and credit line (bottom right) must stay visible, so the boxes sit higher. */
+.mapsec.gm .m-bl, .mapsec.gm .m-bc, .mapsec.gm .m-br { bottom: 40px; }
+.mapvp.gmap .rg-label { background: rgba(13, 16, 20, .8); }
+/* On satellite pictures thin steel-blue lines are hard to see: every line gets a dark edge, the distance rings a lighter colour. */
+.mapvp.sat .leaflet-overlay-pane svg { filter: drop-shadow(0 0 2px rgba(0, 0, 0, .95)); }
+.mapvp.sat .leaflet-overlay-pane path[stroke="#34404D"] { stroke: #D7E0EA; stroke-opacity: .75; }
 .home { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border: 2px solid var(--accent); border-radius: 3px; background: var(--bg); text-align: center; font-size: 12px; font-weight: 700; line-height: 16px; color: var(--accent); }
 .home em { position: absolute; left: 24px; top: 1px; font-style: normal; font-size: 10px; font-weight: 400; letter-spacing: .12em; color: var(--muted); }
 .pin { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -44px 0 0 -22px; padding: 0; border: 0; background: transparent; cursor: pointer; }
@@ -495,8 +501,17 @@ button { font-family: inherit; }
 .mhud { position: absolute; z-index: 3; }
 .m-tl { left: 14px; top: 14px; }
 .m-tr { right: 14px; top: 14px; }
-.m-tc { left: 50%; top: 14px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; width: max-content; max-width: calc(100% - 640px); min-width: 0; }
-.m-tc .chip2 { white-space: normal; text-align: center; }
+/* The notes at the top sit in the gap between the POSITION box (left, about 235 px) and the BASE/VIEW box (right, about 375 px). */
+.m-tc { left: 248px; right: 392px; top: 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; min-width: 0; }
+.m-tc .chip2 { white-space: normal; text-align: center; overflow-wrap: anywhere; }
+@media (max-width: 1260px) and (min-width: 761px) {     /* narrow window: the notes go under the POSITION box instead of between the boxes */
+  .m-tc { left: 14px; right: auto; top: 126px; width: max-content; max-width: max(150px, calc(100% - 400px)); align-items: flex-start; }
+  .m-tc .chip2 { text-align: left; }
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .hbox.tools { max-width: 296px; }
+  .m-tc { max-width: max(150px, calc(100% - 340px)); }
+}
 .m-bl { left: 14px; bottom: 14px; }
 .m-bc { left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; }
 .m-br { right: 14px; bottom: 14px; }
@@ -507,6 +522,7 @@ button { font-family: inherit; }
 .trow { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .trow:first-child { margin-top: 0; }
 .trow .lbl { flex: none; min-width: 48px; }
+.bgrp { display: flex; flex-wrap: wrap; gap: 6px; }          /* the four BASE buttons; on a narrow window the last one wraps to a second line */
 .sbar { height: 8px; margin: 6px 0 4px; border: 2px solid var(--text); border-top: 0; width: 60px; }
 .lgbar { height: 8px; margin-top: 8px; border-radius: 4px; background: linear-gradient(90deg, rgb(58, 78, 98), rgb(236, 243, 250)); }
 .legl { display: flex; justify-content: space-between; margin-top: 3px; font-size: 10px; color: var(--muted); }
@@ -572,6 +588,15 @@ button { font-family: inherit; }
   .hcap { margin-top: 2px; }
   .vbar { height: 44px; }
   .h-tl, .h-tr { gap: 6px; }
+}
+/* Narrower windows: the three boxes along the bottom of the map would touch, so the numbers move next to the scale box
+   (or above it in very narrow windows). */
+@media (max-width: 1340px) and (min-width: 761px) {
+  .m-bc { left: 208px; transform: none; }
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .m-bc { left: 14px; bottom: 132px; }
+  .mapsec.gm .m-bc { bottom: 158px; }
 }
 @media (max-width: 1440px) and (min-width: 761px) {
   .m-bc { gap: 6px; }

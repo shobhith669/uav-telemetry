@@ -52,6 +52,7 @@ const state = {
   arrivedAt: null,    // browser clock at the newest live packet (for "LAST PACKET")
   cam: "chase",       // 3D camera
   focus: null,        // alert / card the person clicked
+  lastPos: null,      // newest real GPS position { lat, lon }; kept when the bridge sends 0,0 after a fix is lost
   copyNote: null,     // "COPIED" for a moment after tapping the coordinates
   tilt: { warn: 45, crit: 70 },   // marks on the tilt bar; replaced by the real limits from /api/thresholds
 };
@@ -70,6 +71,9 @@ function fmt(v, digits, signed) {
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const pct = (v, lo, hi) => clamp(((v - lo) / (hi - lo)) * 100, 0, 100);
 const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+// The ESP32 bridge sends 0,0 until the GPS has had its first fix. That is "no position yet", not a place
+// (0,0 is in the sea off Africa), so it is never shown, copied or drawn on the map.
+const hasPosition = (m) => !!m && Number.isFinite(m.lat) && Number.isFinite(m.lon) && !(m.lat === 0 && m.lon === 0);
 const isLive = () => !!(state.connected && state.last && !state.linkDown);
 const setText = (id, text) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
 
@@ -222,8 +226,9 @@ function renderGps() {
   const m = state.last;
   const noFix = m && m.fix === 0;
   setText("val-sats", m ? String(m.sats) : "--");
-  const hasPos = m && Number.isFinite(m.lat) && Number.isFinite(m.lon);
-  const lat = hasPos ? m.lat.toFixed(6) : "--", lon = hasPos ? m.lon.toFixed(6) : "--";
+  const p = hasPosition(m) ? m : state.lastPos;   // after a lost fix the last known position stays on show (greyed)
+  const hasPos = !!p;
+  const lat = hasPos ? p.lat.toFixed(6) : "--", lon = hasPos ? p.lon.toFixed(6) : "--";
   setText("lat", lat); setText("lon", lon);
   setText("mlat", lat + (hasPos ? " N" : "")); setText("mlon", lon + (hasPos ? " E" : ""));
   $("coords").classList.toggle("old", !!noFix);
@@ -231,9 +236,9 @@ function renderGps() {
   const chip = $("fixchip");
   chip.textContent = noFix ? "NO FIX" : (m ? "FIX OK" : "NO FIX");
   chip.classList.toggle("bad", !m || !!noFix);
-  const foot = state.copyNote || (!m ? "WAITING FOR GPS" : (noFix ? "FIX LOST · LAST KNOWN POSITION" : "TAP COORDINATES TO COPY"));
+  const foot = state.copyNote || (!m ? "WAITING FOR GPS" : (!hasPos ? "WAITING FOR THE FIRST GPS FIX" : (noFix ? "FIX LOST · LAST KNOWN POSITION" : "TAP COORDINATES TO COPY")));
   setText("foot-gps", foot);
-  setText("mhint", state.copyNote || (noFix ? "LAST KNOWN POSITION" : "TAP TO COPY"));
+  setText("mhint", state.copyNote || (!hasPos ? "WAITING FOR THE FIRST GPS FIX" : (noFix ? "LAST KNOWN POSITION" : "TAP TO COPY")));
   const st = m ? cardStatus("gps_satellites") : { cls: "", tag: "WAIT" };
   statuses.gps = st;
   paintTile("t-gps", "tag-gps", st);
@@ -514,6 +519,7 @@ function render() {
 // ---------- messages from the backend ----------
 function applyTelemetry(msg) {
   state.last = msg;
+  if (hasPosition(msg)) state.lastPos = { lat: msg.lat, lon: msg.lon };
   state.linkDown = false;
   state.alerts = msg.alerts || [];
   for (const c of NUMBER_CARDS) {
@@ -586,8 +592,9 @@ $("p-link").addEventListener("click", () => focusParam("link"));
 let copyTimer = null;
 function copyCoords() {
   const m = state.last;
-  if (!m || !Number.isFinite(m.lat) || !Number.isFinite(m.lon)) return;
-  const text = m.lat.toFixed(6) + ", " + m.lon.toFixed(6);
+  const p = hasPosition(m) ? m : state.lastPos;
+  if (!p) return;
+  const text = p.lat.toFixed(6) + ", " + p.lon.toFixed(6);
   const done = (ok) => {
     state.copyNote = ok ? "COPIED" : "COPY FAILED";
     renderGps();
