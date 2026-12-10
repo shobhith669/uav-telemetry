@@ -11,4 +11,4 @@ data/processed/*
 !data/processed/.gitkeep
 
 # WiFi passwords and other secrets in firmware
-firmware/**/secrets.h
+firmware/**/secrets.hconfig/google_maps_key.txt

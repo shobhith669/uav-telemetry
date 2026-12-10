@@ -172,6 +172,7 @@ When a page connects (or is refreshed), the backend first sends the recent past,
 | --- | --- |
 | `/` | The dashboard page |
 | `/api/thresholds` | The limits from `config/thresholds.yaml` as JSON, exactly as the alert engine uses them. The graphs draw their warning and critical zones from this, so the limits live in one place only |
+| `/api/map-config` | `{"google_maps_key": "..."}` or `null`. The team's own Google Maps key, read from the `GOOGLE_MAPS_API_KEY` environment variable or `config/google_maps_key.txt` (never committed). The MAP tab only offers Google when a key exists |
 
 ## Rules
 
@@ -194,3 +195,4 @@ When a page connects (or is refreshed), the backend first sends the recent past,
 | 1 | 21 Nov 2026 | First version, including `heading_deg`, `heading_valid` and the `link` message |
 | 1 | 21 Nov 2026 | GPS module is now the NEO-7M. Added the note that GPS values update about once per second. Fields unchanged |
 | 1 | 22 Nov 2026 | Added the `history` message (sent once when a page connects) and the `/api/thresholds` address. Nothing existing changed |
+| 1 | 24 Nov 2026 | Added the `/api/map-config` address (Google Maps key for the MAP tab). Nothing existing changed |

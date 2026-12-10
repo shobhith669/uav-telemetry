@@ -118,3 +118,28 @@ def test_clear_error_if_the_udp_port_is_already_taken():
                 pass
     finally:
         blocker.close()
+
+
+def test_map_config_has_no_key_when_none_is_set(monkeypatch, tmp_path):
+    monkeypatch.delenv("GOOGLE_MAPS_API_KEY", raising=False)
+    monkeypatch.setattr("backend.app.main.KEY_FILE", tmp_path / "missing.txt")
+    with TestClient(create_app(udp_port=free_udp_port())) as client:
+        assert client.get("/api/map-config").json() == {"google_maps_key": None}
+
+
+def test_map_config_reads_the_key_file_and_the_environment(monkeypatch, tmp_path):
+    keyfile = tmp_path / "google_maps_key.txt"
+    keyfile.write_text("# my key\nAIzaFileKey_123-abc\n", encoding="utf-8")
+    monkeypatch.delenv("GOOGLE_MAPS_API_KEY", raising=False)
+    monkeypatch.setattr("backend.app.main.KEY_FILE", keyfile)
+    with TestClient(create_app(udp_port=free_udp_port())) as client:
+        assert client.get("/api/map-config").json() == {"google_maps_key": "AIzaFileKey_123-abc"}
+        monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "AIzaEnvKey")   # the environment variable wins
+        assert client.get("/api/map-config").json() == {"google_maps_key": "AIzaEnvKey"}
+
+
+def test_maps_folder_is_served_for_the_local_map():
+    """The LOCAL map button reads /static/maps/testarea.osm; this checks the folder is reachable (a missing file is a plain 404)."""
+    client = TestClient(create_app())
+    assert client.get("/static/maps/README.txt").status_code == 200
+    assert client.get("/static/maps/testarea.osm").status_code in (200, 404)
