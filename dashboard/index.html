@@ -52,6 +52,7 @@
           <button class="tab on" id="tab-flight" type="button" aria-pressed="true">FLIGHT</button>
           <button class="tab" id="tab-graphs" type="button" aria-pressed="false">GRAPHS</button>
           <button class="tab" id="tab-map" type="button" aria-pressed="false">MAP</button>
+          <button class="tab" id="tab-analysis" type="button" aria-pressed="false">ANALYSIS</button>
           <button class="tab" id="tab-traj" type="button" aria-pressed="false">TRAJECTORY</button>
           <button class="tab" id="tab-raw" type="button" aria-pressed="false">RAW DATA</button>
           <button class="tab" id="tab-limits" type="button" aria-pressed="false">LIMITS</button>
@@ -258,6 +259,51 @@
       <!-- ===== GRAPHS: one strip per channel, drawn by graphs.js ===== -->
       <div class="left" id="pane-graphs" hidden>
         <div id="strips"></div>
+      </div>
+
+      <!-- ===== ANALYSIS: flight phase, anomaly score, battery and return estimate, path, summary (analysis.js) ===== -->
+      <div class="left" id="pane-analysis" hidden>
+        <section class="cards an-cards" aria-label="Flight analysis">
+          <article class="tile sm" id="an-t-phase">
+            <div class="th"><h2 class="lbl">FLIGHT PHASE</h2><span class="tag" id="an-tag-phase">WAIT</span></div>
+            <div class="tv"><span class="val s mono" id="an-val-phase">--</span><span class="unit" id="an-unit-phase"></span></div>
+            <div class="foot mono" id="an-foot-phase">WAITING FOR DATA</div>
+          </article>
+          <article class="tile sm" id="an-t-health">
+            <div class="th"><h2 class="lbl">HEALTH</h2><span class="tag" id="an-tag-health">WAIT</span></div>
+            <div class="tv"><span class="val s mono" id="an-val-health">--</span><span class="unit" id="an-unit-health"></span></div>
+            <div class="foot mono" id="an-foot-health">WAITING FOR DATA</div>
+          </article>
+          <article class="tile sm" id="an-t-anom">
+            <div class="th"><h2 class="lbl">ANOMALY SCORE</h2><span class="tag" id="an-tag-anom">WAIT</span></div>
+            <div class="tv"><span class="val s mono" id="an-val-anom">--</span><span class="unit" id="an-unit-anom"></span></div>
+            <div class="foot mono" id="an-foot-anom">WAITING FOR DATA</div>
+          </article>
+          <article class="tile sm" id="an-t-batt">
+            <div class="th"><h2 class="lbl">BATTERY LEFT (ROUGH)</h2><span class="tag" id="an-tag-batt">WAIT</span></div>
+            <div class="tv"><span class="val s mono" id="an-val-batt">--</span><span class="unit" id="an-unit-batt"></span></div>
+            <div class="foot mono" id="an-foot-batt">WAITING FOR DATA</div>
+          </article>
+          <article class="tile sm" id="an-t-home">
+            <div class="th"><h2 class="lbl">FROM HOME</h2><span class="tag" id="an-tag-home">WAIT</span></div>
+            <div class="tv"><span class="val s mono" id="an-val-home">--</span><span class="unit" id="an-unit-home"></span></div>
+            <div class="foot mono" id="an-foot-home">WAITING FOR DATA</div>
+          </article>
+          <article class="tile sm" id="an-t-pred">
+            <div class="th"><h2 class="lbl">AHEAD · IMPACT</h2><span class="tag" id="an-tag-pred">WAIT</span></div>
+            <div class="tv"><span class="val s mono" id="an-val-pred">--</span><span class="unit" id="an-unit-pred"></span></div>
+            <div class="foot mono" id="an-foot-pred">WAITING FOR DATA</div>
+          </article>
+        </section>
+        <section class="an-charts">
+          <div class="an-box"><div class="lbl">TOP VIEW · METRES FROM HOME · COLOUR = HEIGHT</div><div class="an-plot" id="an-top"></div>
+            <div class="an-leg mono"><span class="d home"></span>HOME <span class="d now"></span>NOW <span class="d pred"></span>IN 10 S <span class="d imp"></span>IMPACT</div></div>
+          <div class="an-box"><div class="lbl">HEIGHT · TIME</div><div class="an-plot" id="an-alt"></div></div>
+        </section>
+        <section class="an-charts">
+          <div class="an-box"><div class="lbl">FLIGHT SUMMARY</div><div id="an-summary">WAITING FOR THE BACKEND</div></div>
+          <div class="an-box"><div class="lbl">EVENTS</div><ol class="an-events" id="an-events"></ol></div>
+        </section>
       </div>
 
       <!-- ===== MAP: the track on a grid (or online tiles), then three panels ===== -->
@@ -485,6 +531,7 @@
 <script src="/static/graphs.js"></script>
 <script src="/static/map.js"></script>
 <script src="/static/datatabs.js"></script>
+<script src="/static/analysis.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

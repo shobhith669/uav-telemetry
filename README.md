@@ -14,7 +14,8 @@ Then open http://localhost:8000 in the browser (Ctrl+F5 after editing the dashbo
 Stop each terminal with Ctrl+C. Start the backend first. The simulator loops a 160 s flight with
 faults; add --no-faults for a clean flight.
 
-The dashboard has six tabs: FLIGHT (3D simulation and the nine cards), GRAPHS (history), MAP (flight track),
+The dashboard has seven tabs: FLIGHT (3D simulation and the nine cards), GRAPHS (history), MAP (flight track),
+ANALYSIS (flight phase, health, anomaly score, battery and return estimate, top view, summary and event timeline),
 TRAJECTORY (the path in 3D, in metres from home), RAW DATA (the 18 packet fields) and LIMITS (change the alert limits).
 The page works on a laptop, a tablet and a phone: below 760 px wide everything stacks and the page scrolls.
 The page always fits the window. Only the left side scrolls; the alert and link panel on the right stays put.
@@ -35,6 +36,17 @@ Leaflet (the map library) is in dashboard/vendor/leaflet and ECharts (the graphs
   config/thresholds.yaml (so they stay after a restart, and git shows the change). A wrong value (critical on the wrong side of
   warning, text instead of a number) is refused with a message and nothing changes. UNDO CHANGES puts the saved numbers back.
   The limits are the aerospace teammate's: agree changes with them, and commit config/thresholds.yaml so everyone has the same ones.
+
+
+## ANALYSIS tab and the anomaly model
+The backend works out the flight phase (ground, climb, cruise, hover, descent, landing), a health score, a rough battery
+estimate and the time needed to fly home (backend/app/analysis.py). The ANALYSIS tab shows them with a top view,
+a height graph, a flight summary and a list of events. No firmware change is needed.
+Every valid packet is saved to data/raw/flight_<date>_<time>.csv (git-ignored: flight data stays on your laptop).
+To get an anomaly score, record several NORMAL flights (or run the simulator with --no-faults for a few minutes), then from the project folder:
+    python -m tools.train_anomaly data/raw/flight_*.csv
+and restart the backend. This writes models/anomaly.joblib. Until then the ANOMALY card says NO MODEL.
+The battery estimate says FLAT while the firmware sends the fixed 4.00 V placeholder (USE_BATTERY_SENSE 0).
 
 ## LOCAL map of your testing area (free, works with no internet)
 LOCAL draws the roads, paths, buildings, water and green areas of your own testing area from a file saved from OpenStreetMap.

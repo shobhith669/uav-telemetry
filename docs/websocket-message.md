@@ -83,6 +83,7 @@ Example, in the circling phase with the battery getting low:
 | `alerts` | list | Alerts that are active right now. Empty list `[]` when all is fine | No |
 | `traj` | object | Flight path in metres from home, see "The traj object" (added in version 1.1) | Yes, if the trajectory calculation failed (its fields can also be `null`) |
 | `raw` | list of text | The 18 packet fields exactly as the drone sent them, in packet order, as text (added in version 1.1). The RAW DATA tab shows this | No |
+| `analysis` | object | Flight phase, anomaly score, battery estimate, health, see "The analysis object" | No (its fields can be `null`) |
 
 ## Relative altitude
 
@@ -205,6 +206,27 @@ When the drone restarts (its `t_ms` goes back by more than 2 s) the path starts 
 
 There is no magnetometer, so the nose direction (yaw) is not known. `course_deg` is the direction of travel, like `heading_deg`.
 
+## The analysis object (added in version 1.2)
+
+Worked out by `backend/app/analysis.py`.
+
+| Field | Meaning |
+| --- | --- |
+| `phase` | `UNKNOWN`, `GROUND`, `CLIMB`, `CRUISE`, `HOVER`, `DESCENT` or `LANDING` (rules on height, climb rate and speed) |
+| `phase_since_s` | Seconds in this phase |
+| `anomaly` | `{status, score, level, top}`. `status` is `"no_model"` until a model is trained (`tools/train_anomaly.py`), then `"ok"`. `score` 0 = typical, 1 = edge of the training flights. `level` is `OK`, `UNUSUAL` or `ANOMALOUS`. `top` lists the 3 features that deviate most |
+| `battery` | `{status, slope_v_per_min, eta_warn_s, eta_crit_s}`. `status` is `collecting`, `flat` (no change: divider not wired or placeholder), `stable` or `ok`. The estimate is a straight-line extrapolation: rough |
+| `rth` | `{time_s, margin_s}`: time to fly home and land at the current cruise speed, and the battery time left past that (negative = return now) |
+| `health` | `{score, label}`: 100 minus 40 per CRITICAL alert, 15 per WARNING, 20 for ANOMALOUS or 8 for UNUSUAL. `GOOD` at 80+, `CHECK` at 50+, else `POOR` |
+
+## More things the backend serves (added in version 1.2)
+
+| Address | What it is |
+| --- | --- |
+| `/api/summary` | Max height / speed / g / tilt, distance flown, farthest from home, lowest battery, flight time, anomaly model status, and a timeline of events (phase changes, alert onsets, anomaly level changes) |
+
+The backend also saves every valid packet to `data/raw/flight_<date>_<time>.csv` (18-field lines, git-ignored). That is the training data for the anomaly model.
+
 ## Rules
 
 1. Every message has a `type`. The dashboard ignores types and fields it does not know, so new things can be added safely.
@@ -228,3 +250,4 @@ There is no magnetometer, so the nose direction (yaw) is not known. `course_deg`
 | 1 | 22 Nov 2026 | Added the `history` message (sent once when a page connects) and the `/api/thresholds` address. Nothing existing changed |
 | 1 | 24 Nov 2026 | Added the `/api/map-config` address (Google Maps key for the MAP tab). Nothing existing changed |
 | 1.1 | 10 Dec 2026 | Added `traj` and `raw` to the telemetry message and `POST /api/thresholds`. Nothing existing changed; `version` stays 1 because the dashboard ignores fields it does not know |
+| 1.2 | 11 Dec 2026 | Added the `analysis` object to the telemetry message and `GET /api/summary`. Nothing existing changed; `version` stays 1 |
