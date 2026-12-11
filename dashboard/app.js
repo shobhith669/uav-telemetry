@@ -514,6 +514,7 @@ function render() {
   TrajTab.touch();
   RawTab.touch();
   LimitsTab.touch();
+  Analysis.touch();     // the ANALYSIS tab redraws from state.last (at most 4 times a second)
   FlightMap.touch({
     live: isLive(), veilText: veilText(), overall: overall(), alerts: state.alerts,
     headingValid: !!(state.last && state.last.heading_valid),
@@ -541,8 +542,15 @@ function applyTelemetry(msg) {
   TrajTab.add(msg);                             // the TRAJECTORY tab keeps the 3D path
   RawTab.add(msg);                              // the RAW DATA tab shows the newest packet
   LimitsTab.add(msg);                           // the LIMITS tab shows the live value next to each limit
+  Analysis.add(msg);                            // the ANALYSIS tab keeps the path and height history
 }
 
+let renderQueued = false;   // many messages in one frame (or a hidden page) cost one redraw, not many
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; render(); });
+}
 function handle(msg) {
   if (msg.type === "telemetry") {
     applyTelemetry(msg);
@@ -558,7 +566,7 @@ function handle(msg) {
   } else {
     return;  // a message type we do not know: ignore it (rule 1 of the agreement)
   }
-  render();
+  scheduleRender();
 }
 
 // ---------- clicking: find the card, strip or map pin that belongs to an alert ----------
@@ -627,7 +635,7 @@ document.querySelectorAll("[data-cam]").forEach((b) => b.addEventListener("click
 }));
 
 // ---------- tabs ----------
-const TABS = { flight: "pane-flight", graphs: "pane-graphs", map: "pane-map", traj: "pane-traj", raw: "pane-raw", limits: "pane-limits" };
+const TABS = { flight: "pane-flight", graphs: "pane-graphs", map: "pane-map", analysis: "pane-analysis", traj: "pane-traj", raw: "pane-raw", limits: "pane-limits" };
 
 function selectTab(name) {
   activeTab = name;
@@ -643,6 +651,7 @@ function selectTab(name) {
   if (name === "traj") TrajTab.show(); else TrajTab.hide();
   if (name === "raw") RawTab.show(); else RawTab.hide();
   if (name === "limits") LimitsTab.show(); else LimitsTab.hide();
+  if (name === "analysis") Analysis.show(); else Analysis.hide();
   history.replaceState(null, "", name === "flight" ? location.pathname : "#" + name);  // a refresh keeps the tab
   paintFocus();
 }

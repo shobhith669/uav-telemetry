@@ -7,22 +7,23 @@ from backend.tests import synthetic as syn
 
 def run(**kw):
     """Feed a whole synthetic flight through the pipeline. Returns [(t, message), ...]."""
-    p = Pipeline()
+    p = Pipeline(model_path=None)
     out = []
-    for t, line in syn.flight_lines(**kw):
+    for i, (t, line) in enumerate(syn.flight_lines(**kw)):
         msg = p.handle_datagram(line.encode(), 1_000_000 + int(t * 1000), t)
         if msg is not None:
             out.append((t, msg))
     return out
 
 
-def test_message_carries_traj():
+def test_message_carries_traj_and_analysis():
     t, msg = run()[0]
     assert set(msg["traj"]) >= {"quality", "e_m", "n_m", "u_m", "dist_home_m", "pred", "pos_sigma_m"}
+    assert msg["analysis"]["phase"] in ("UNKNOWN", "GROUND")
 
 
 def test_zero_zero_position_is_not_a_home():
-    p = Pipeline()
+    p = Pipeline(model_path=None)
     line = "0,0,0.0,0.0,9.81,0,0,0,30,91150,55,0.000000,0.000000,0,0,0,0,4.0\n"
     msg = p.handle_datagram(line.encode(), 1, 0.0)
     assert msg["traj"]["quality"] == "no_origin" and msg["traj"]["e_m"] is None
@@ -53,19 +54,41 @@ def test_distance_flown_and_distance_home():
 
 
 def test_height_and_vertical_speed_during_climb():
-    climb = [(t, m["traj"]) for t, m in run(seed=5) if 15.0 <= t < 28.0]
-    assert all(abs(c["u_m"] - syn.truth(t)[2]) < 2.5 for t, c in climb)
-    assert abs(sum(c["v_u"] for t, c in climb) / len(climb) - 3.0) < 0.6
+    climb = [m["traj"] for t, m in run(seed=5) if 15.0 <= t < 28.0]
+    assert all(abs(c["u_m"] - syn.truth(t)[2]) < 2.5 for c, (t, _) in zip(climb, [(t, m) for t, m in run(seed=5) if 15.0 <= t < 28.0]))
+    assert abs(sum(c["v_u"] for c in climb) / len(climb) - 3.0) < 0.6
 
 
-def test_a_drone_restart_starts_a_new_path():
-    p = Pipeline()
-    for t, line in syn.flight_lines():
-        if t > 30:
-            break
+def test_impact_prediction_while_descending():
+    for t, m in run(seed=6):
+        if 100.0 <= t < 100.1:
+            imp = m["traj"]["pred"]["impact"]
+            assert imp is not None
+            assert abs(imp["t_s"] - syn.truth(t)[2] / 2.0) < 4.0   # about height / 2 m/s
+            return
+    raise AssertionError("no message at 100 s")
+
+
+def test_no_fix_means_predicted_and_growing_uncertainty():
+    msgs = run(seed=7, no_fix=(50.0, 60.0))
+    before = [m["traj"] for t, m in msgs if 49.0 < t < 49.2][0]
+    during = [m["traj"] for t, m in msgs if 59.0 < t < 59.2][0]
+    after = [m["traj"] for t, m in msgs if 63.0 < t < 63.2][0]
+    assert before["quality"] == "gps" and during["quality"] == "predicted" and after["quality"] == "gps"
+    assert during["pos_sigma_m"] > before["pos_sigma_m"] * 2
+
+
+def test_drone_restart_starts_a_new_path():
+    p = Pipeline(model_path=None)
+    for t, line in list(syn.flight_lines(seed=1))[:400]:
         p.handle_datagram(line.encode(), 1_000_000 + int(t * 1000), t)
     assert p.trajectory.origin is not None
-    # the drone reboots: its clock starts again at 0 and seq at 0
-    first = next(iter(syn.flight_lines()))[1]
-    msg = p.handle_datagram(first.encode(), 2_000_000, 31.0)
-    assert msg["traj"]["dist_flown_m"] == 0.0
+    restart = "0,100,0.0,0.0,9.81,0,0,0,30,91150,55,12.930000,77.500000,880,0,11,1,4.0\n"
+    msg = p.handle_datagram(restart.encode(), 2_000_000, 100.0)
+    assert msg["traj"]["e_m"] == 0.0 and msg["traj"]["n_m"] == 0.0   # the new first fix is the new home
+
+
+def test_message_is_plain_json():
+    import json
+    for t, m in run(seed=8)[::25]:
+        json.dumps(m, allow_nan=False)   # no numpy types, no nan/inf

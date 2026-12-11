@@ -6,7 +6,7 @@ TELEMETRY_FIELDS = [
     "type", "version", "seq", "t_ms", "rx_unix_ms", "vbat_v", "lat", "lon", "fix", "sats",
     "speed_mps", "alt_rel_m", "vspeed_mps", "roll_deg", "pitch_deg", "heading_deg",
     "heading_valid", "accel_total_g", "temp_c", "packets_lost", "packets_invalid", "alerts",
-    "traj", "raw",   # added in version 1.1 (RAW DATA and TRAJECTORY tabs); see docs/websocket-message.md
+    "traj", "raw", "analysis",   # added in version 1.1 (trajectory, RAW DATA tab, analysis); see docs/websocket-message.md
 ]
 
 

@@ -20,6 +20,7 @@ from backend.app.limits import apply_update, check_update
 from backend.app.pipeline import CONFIG_PATH, Pipeline
 
 DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "dashboard"
+RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"  # every valid packet is saved here (training data)
 UDP_HOST = "0.0.0.0"
 UDP_PORT = 5005
 HISTORY_LEN = 6000  # recent telemetry kept for pages opened late: about 10 minutes at 10 per second
@@ -83,7 +84,7 @@ def udp_loop(pipeline: Pipeline, hub: Hub, loop: asyncio.AbstractEventLoop, stop
     sock.close()
 
 
-def create_app(udp_port: int = UDP_PORT, config_path=CONFIG_PATH) -> FastAPI:
+def create_app(udp_port: int = UDP_PORT, config_path=CONFIG_PATH, record_dir=None) -> FastAPI:
     hub = Hub()
 
     @asynccontextmanager
@@ -98,7 +99,7 @@ def create_app(udp_port: int = UDP_PORT, config_path=CONFIG_PATH) -> FastAPI:
                 f"or server is probably still running. Close it and try again."
             ) from exc
         sock.settimeout(0.5)
-        pipeline = Pipeline(config_path=config_path)
+        pipeline = Pipeline(config_path=config_path, record_dir=record_dir)
         app.state.pipeline = pipeline
         stop = threading.Event()
         thread = threading.Thread(
@@ -111,6 +112,7 @@ def create_app(udp_port: int = UDP_PORT, config_path=CONFIG_PATH) -> FastAPI:
         yield
         stop.set()
         thread.join(timeout=2)
+        pipeline.close()
 
     app = FastAPI(title="UAV telemetry", lifespan=lifespan)
     app.state.hub = hub
@@ -147,6 +149,11 @@ def create_app(udp_port: int = UDP_PORT, config_path=CONFIG_PATH) -> FastAPI:
         # so pasting a key into config/google_maps_key.txt works after a page refresh, with no restart.
         return {"google_maps_key": load_google_key(KEY_FILE)}
 
+    @app.get("/api/summary")
+    async def summary():
+        # Max altitude / speed / g, distance, flight time and the event timeline of this run
+        return app.state.pipeline.summary()
+
     @app.get("/")
     async def index():
         return FileResponse(DASHBOARD_DIR / "index.html")
@@ -155,4 +162,4 @@ def create_app(udp_port: int = UDP_PORT, config_path=CONFIG_PATH) -> FastAPI:
     return app
 
 
-app = create_app()
+app = create_app(record_dir=RAW_DIR)  # the real server records; tests call create_app() and record nothing
