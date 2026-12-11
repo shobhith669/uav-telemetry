@@ -12,11 +12,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.mapconfig import KEY_FILE, load_google_key
-from backend.app.pipeline import Pipeline
+from backend.app.limits import apply_update, check_update
+from backend.app.pipeline import CONFIG_PATH, Pipeline
 
 DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "dashboard"
 UDP_HOST = "0.0.0.0"
@@ -82,7 +83,7 @@ def udp_loop(pipeline: Pipeline, hub: Hub, loop: asyncio.AbstractEventLoop, stop
     sock.close()
 
 
-def create_app(udp_port: int = UDP_PORT) -> FastAPI:
+def create_app(udp_port: int = UDP_PORT, config_path=CONFIG_PATH) -> FastAPI:
     hub = Hub()
 
     @asynccontextmanager
@@ -97,7 +98,7 @@ def create_app(udp_port: int = UDP_PORT) -> FastAPI:
                 f"or server is probably still running. Close it and try again."
             ) from exc
         sock.settimeout(0.5)
-        pipeline = Pipeline()
+        pipeline = Pipeline(config_path=config_path)
         app.state.pipeline = pipeline
         stop = threading.Event()
         thread = threading.Thread(
@@ -129,6 +130,16 @@ def create_app(udp_port: int = UDP_PORT) -> FastAPI:
     async def thresholds():
         # The same limits the alert engine uses (config/thresholds.yaml), so the graphs can draw them
         return app.state.pipeline.anomaly.cfg
+
+    @app.post("/api/thresholds")
+    async def save_thresholds(body: dict):
+        # The LIMITS tab: change the alert limits. They apply at once and are saved to config/thresholds.yaml.
+        cfg = app.state.pipeline.anomaly.cfg
+        values, error = check_update(cfg, body)
+        if error:
+            return JSONResponse({"error": error}, status_code=400)
+        apply_update(cfg, values, config_path)
+        return cfg
 
     @app.get("/api/map-config")
     async def map_config():

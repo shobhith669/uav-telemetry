@@ -49,7 +49,10 @@ Example, in the circling phase with the battery getting low:
       "since_unix_ms": 1795256128900,
       "value": 3.46
     }
-  ]
+  ],
+  "traj": { "quality": "gps", "e_m": -41.2, "n_m": 12.8, "u_m": 80.1, "...": "see The traj object" },
+  "raw": ["812", "81200", "0.02", "-0.05", "9.81", "0.1", "-0.2", "0.0", "34.1", "90289", "58.2",
+          "12.923912", "77.499204", "960.0", "6.7", "11", "1", "3.46"]
 }
 ```
 
@@ -78,6 +81,8 @@ Example, in the circling phase with the battery getting low:
 | `packets_lost` | count | Total packets missed so far (from gaps in `seq`) | No |
 | `packets_invalid` | count | Total bad packets thrown away so far | No |
 | `alerts` | list | Alerts that are active right now. Empty list `[]` when all is fine | No |
+| `traj` | object | Flight path in metres from home, see "The traj object" (added in version 1.1) | Yes, if the trajectory calculation failed (its fields can also be `null`) |
+| `raw` | list of text | The 18 packet fields exactly as the drone sent them, in packet order, as text (added in version 1.1). The RAW DATA tab shows this | No |
 
 ## Relative altitude
 
@@ -172,7 +177,33 @@ When a page connects (or is refreshed), the backend first sends the recent past,
 | --- | --- |
 | `/` | The dashboard page |
 | `/api/thresholds` | The limits from `config/thresholds.yaml` as JSON, exactly as the alert engine uses them. The graphs draw their warning and critical zones from this, so the limits live in one place only |
+| `POST /api/thresholds` | Changes the limits. Send only what changes, for example `{"tilt": {"warning_above": 40, "critical_above": 65}}`. Everything is checked first (numbers only, critical on the right side of warning, hysteresis not negative); a bad value gives status 400 and `{"error": "..."}` and nothing is changed. On success the new limits work at once, are saved to `config/thresholds.yaml`, and the full limits are returned. The LIMITS tab uses this |
 | `/api/map-config` | `{"google_maps_key": "..."}` or `null`. The team's own Google Maps key, read from the `GOOGLE_MAPS_API_KEY` environment variable or `config/google_maps_key.txt` (never committed). The MAP tab only offers Google when a key exists |
+
+## The traj object (added in version 1.1)
+
+Worked out on the laptop by `backend/app/trajectory.py` from the normal 18-field packet. Needs no firmware change.
+Position is in metres east (`e_m`) and north (`n_m`) of the first GPS fix ("home"). Heights are relative to the starting point.
+When the drone restarts (its `t_ms` goes back by more than 2 s) the path starts again with a new home.
+
+| Field | Unit | Meaning | Can be `null`? |
+| --- | --- | --- | --- |
+| `quality` | text | `"gps"` (corrected by GPS in the last 2.5 s), `"predicted"` (no recent GPS, the position is extrapolated), `"no_origin"` (no home yet) | No |
+| `e_m`, `n_m` | m | Filtered position east / north of home | Yes, until the first GPS fix |
+| `u_m` | m | Height: barometer fused with vertical acceleration | Yes, until the ground level is set |
+| `v_e`, `v_n`, `v_u` | m/s | Velocity east / north / up | Yes (same as the position they belong to) |
+| `gs_mps`, `speed3d_mps` | m/s | Speed over ground, and 3D speed | Yes |
+| `course_deg` | degrees | Direction of travel, 0 = north. `null` when slower than 1 m/s | Yes |
+| `turn_rate_dps` | °/s | Turn rate about the vertical, clockwise positive | No |
+| `dist_flown_m` | m | Horizontal distance flown (from GPS speed) | No |
+| `dist_home_m`, `home_bearing_deg` | m, degrees | Distance to home, and the compass direction to fly to get there | Yes |
+| `glide_ratio` | ratio | Ground speed / sink rate while descending | Yes |
+| `pos_sigma_m` | m | Rough 1-sigma position uncertainty. Grows while there is no GPS fix | Yes |
+| `gps_age_s` | s | Seconds since the last GPS correction | Yes |
+| `home` | object | `{lat, lon}` of home | Yes |
+| `pred` | object | Straight-line prediction: `horizon_s`, `e_m`, `n_m`, `u_m`, `lat`, `lon`, and `impact` (`t_s`, `e_m`, `n_m`, `lat`, `lon`) while descending, else `null` | Yes |
+
+There is no magnetometer, so the nose direction (yaw) is not known. `course_deg` is the direction of travel, like `heading_deg`.
 
 ## Rules
 
@@ -196,3 +227,4 @@ When a page connects (or is refreshed), the backend first sends the recent past,
 | 1 | 21 Nov 2026 | GPS module is now the NEO-7M. Added the note that GPS values update about once per second. Fields unchanged |
 | 1 | 22 Nov 2026 | Added the `history` message (sent once when a page connects) and the `/api/thresholds` address. Nothing existing changed |
 | 1 | 24 Nov 2026 | Added the `/api/map-config` address (Google Maps key for the MAP tab). Nothing existing changed |
+| 1.1 | 10 Dec 2026 | Added `traj` and `raw` to the telemetry message and `POST /api/thresholds`. Nothing existing changed; `version` stays 1 because the dashboard ignores fields it does not know |

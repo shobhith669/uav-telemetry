@@ -52,6 +52,9 @@
           <button class="tab on" id="tab-flight" type="button" aria-pressed="true">FLIGHT</button>
           <button class="tab" id="tab-graphs" type="button" aria-pressed="false">GRAPHS</button>
           <button class="tab" id="tab-map" type="button" aria-pressed="false">MAP</button>
+          <button class="tab" id="tab-traj" type="button" aria-pressed="false">TRAJECTORY</button>
+          <button class="tab" id="tab-raw" type="button" aria-pressed="false">RAW DATA</button>
+          <button class="tab" id="tab-limits" type="button" aria-pressed="false">LIMITS</button>
         </div>
         <div class="gtools" id="gtools" hidden>
           <span class="curs mono" id="cursText">LIVE</span>
@@ -392,6 +395,64 @@
         </section>
       </div>
 
+
+      <!-- ===== TRAJECTORY: the path in metres from home, drawn in 3D (datatabs.js) ===== -->
+      <div class="left" id="pane-traj" hidden>
+        <section class="cards dt-cards dt-c3" id="trajCards" aria-label="Trajectory numbers"></section>
+        <div class="dt-bar">
+          <span class="dt-note" id="trajNote" aria-live="polite">WAITING FOR DATA</span>
+          <span class="grow"></span>
+          <div class="dt-btns" role="group" aria-label="Viewing angle">
+            <button class="bb sq" type="button" data-tview="3D" aria-pressed="true">3D</button>
+            <button class="bb sq" type="button" data-tview="TOP" aria-pressed="false">TOP</button>
+            <button class="bb sq" type="button" data-tview="SIDE" aria-pressed="false">SIDE</button>
+          </div>
+          <div class="dt-btns" role="group" aria-label="Zoom">
+            <button class="bb sq" id="trajZoomOut" type="button" aria-label="Zoom out">−</button>
+            <button class="bb sq" id="trajZoomIn" type="button" aria-label="Zoom in">+</button>
+          </div>
+          <button class="bb" id="trajClear" type="button">CLEAR PATH</button>
+        </div>
+        <div class="dt-stage">
+          <canvas id="trajCv" tabindex="0" role="img" aria-label="3D picture of the flight path. Drag to turn it, arrow keys also turn it, plus and minus zoom."></canvas>
+          <div class="dt-legend mono">COLOUR = HEIGHT (BLUE LOW, RED HIGH) · <span class="k home"></span>HOME <span class="k pred"></span>IN 10 S <span class="k imp"></span>GROUND HIT</div>
+        </div>
+      </div>
+
+      <!-- ===== RAW DATA: the 18 numbers of the newest packet ===== -->
+      <div class="left" id="pane-raw" hidden>
+        <section class="cards dt-cards dt-c4" aria-label="Packet information">
+          <article class="tile sm"><div class="th"><h2 class="lbl">RECEIVED AT</h2></div><div class="tv"><span class="val s mono" id="rw-time">--</span></div><div class="foot mono">LAPTOP CLOCK</div></article>
+          <article class="tile sm"><div class="th"><h2 class="lbl">PACKET ID</h2></div><div class="tv"><span class="val s mono" id="rw-seq">--</span></div><div class="foot mono">SEQ OF THE NEWEST PACKET</div></article>
+          <article class="tile sm"><div class="th"><h2 class="lbl">PACKET RATE</h2></div><div class="tv"><span class="val s mono" id="rw-rate">--</span></div><div class="foot mono">OVER THE LAST 20 PACKETS</div></article>
+          <article class="tile sm"><div class="th"><h2 class="lbl">LOST / INVALID</h2></div><div class="tv"><span class="val s mono" id="rw-loss">--</span></div><div class="foot mono">PACKETS</div></article>
+        </section>
+        <div class="dt-bar">
+          <span class="dt-note" id="rawState">WAITING FOR DATA</span>
+          <span class="grow"></span>
+          <button class="bb" id="rawPause" type="button" aria-pressed="false">PAUSE</button>
+          <button class="bb" id="rawCopy" type="button">COPY LINE</button>
+        </div>
+        <div class="dt-line mono" id="rawLine" aria-label="The packet line as sent">--</div>
+        <section class="dt-table" aria-label="The 18 packet fields">
+          <div class="dt-row head"><span class="i">#</span><span class="n">FIELD</span><span class="v">VALUE</span><span class="u">UNIT</span><span class="d">MEANING</span></div>
+          <div id="rawRows"></div>
+        </section>
+      </div>
+
+      <!-- ===== LIMITS: when WARNING and CRITICAL alerts appear ===== -->
+      <div class="left" id="pane-limits" hidden>
+        <div class="dt-bar">
+          <p class="dt-intro">Choose when WARNING and CRITICAL alerts appear. Changes work at once and are saved in <span class="mono">config/thresholds.yaml</span>, so they stay after a restart.</p>
+        </div>
+        <div class="dt-bar">
+          <button class="bb" id="limSave" type="button" disabled>SAVE LIMITS</button>
+          <button class="bb" id="limUndo" type="button" disabled>UNDO CHANGES</button>
+          <span class="dt-msg warn" id="limDirty" hidden>UNSAVED CHANGES</span>
+          <span class="dt-msg" id="limMsg" role="status" aria-live="polite"></span>
+        </div>
+        <div class="dt-limits" id="limCards"></div>
+      </div>
     </div>
 
     <!-- RIGHT: the alert panel. It never scrolls with the left column. -->
@@ -423,6 +484,7 @@
 <script src="/static/vendor/leaflet/Leaflet.GoogleMutant.js"></script>
 <script src="/static/graphs.js"></script>
 <script src="/static/map.js"></script>
+<script src="/static/datatabs.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

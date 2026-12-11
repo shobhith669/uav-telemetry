@@ -9,6 +9,7 @@ from pathlib import Path
 from backend.app.anomaly import AnomalyEngine
 from backend.app.parser import parse_packet
 from backend.app.processor import TelemetryProcessor
+from backend.app.trajectory import TrajectoryEstimator
 
 MESSAGE_VERSION = 1
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "thresholds.yaml"
@@ -18,6 +19,8 @@ class Pipeline:
     def __init__(self, config_path=CONFIG_PATH):
         self.processor = TelemetryProcessor()
         self.anomaly = AnomalyEngine(str(config_path))
+        self.trajectory = TrajectoryEstimator()
+        self.last_t_ms: int | None = None
         self.last_seq: int | None = None
         self.last_rx_s: float | None = None  # when the last good packet arrived (monotonic seconds)
         self.packets_lost = 0
@@ -46,6 +49,18 @@ class Pipeline:
 
         self.last_rx_s = now_s  # only good packets count as "the link is alive"
 
+        # The drone restarted (its clock went back): the old flight path does not belong to the new flight.
+        if self.last_t_ms is not None and pkt.t_ms + 2000 < self.last_t_ms:
+            self.trajectory.reset()
+        self.last_t_ms = pkt.t_ms
+
+        # The trajectory is an extra: if it ever fails, the normal telemetry still goes out.
+        traj = None
+        try:
+            traj = self.trajectory.update(pkt, telem)
+        except Exception as exc:
+            print(f"[TRAJECTORY ERROR] seq={pkt.seq}: {type(exc).__name__}: {exc}")
+
         # Same field order as the example in docs/websocket-message.md
         msg = {
             "type": "telemetry",
@@ -58,6 +73,8 @@ class Pipeline:
         msg["packets_lost"] = self.packets_lost
         msg["packets_invalid"] = self.packets_invalid
         msg["alerts"] = alerts
+        msg["traj"] = traj                 # flight path in metres from home, see docs/websocket-message.md
+        msg["raw"] = line.split(",")       # the 18 fields exactly as the drone sent them (RAW DATA tab)
         return msg
 
     def check_link(self, now_s: float, now_ms: int) -> dict | None:

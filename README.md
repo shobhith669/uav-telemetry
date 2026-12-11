@@ -14,12 +14,27 @@ Then open http://localhost:8000 in the browser (Ctrl+F5 after editing the dashbo
 Stop each terminal with Ctrl+C. Start the backend first. The simulator loops a 160 s flight with
 faults; add --no-faults for a clean flight.
 
-The dashboard has three tabs: FLIGHT (3D simulation and the nine cards), GRAPHS (history) and MAP (flight track).
+The dashboard has six tabs: FLIGHT (3D simulation and the nine cards), GRAPHS (history), MAP (flight track),
+TRAJECTORY (the path in 3D, in metres from home), RAW DATA (the 18 packet fields) and LIMITS (change the alert limits).
+The page works on a laptop, a tablet and a phone: below 760 px wide everything stacks and the page scrolls.
 The page always fits the window. Only the left side scrolls; the alert and link panel on the right stays put.
 The MAP tab shows a metre grid, so it works with no internet. Press LOCAL to show your own testing area (free, saved
 from OpenStreetMap, works offline; see the next section). Press TILES to show real map tiles
 (OpenStreetMap) when you are online. For heavy use later, switch to another tile provider (see dashboard/map.js).
 Leaflet (the map library) is in dashboard/vendor/leaflet and ECharts (the graphs) in dashboard/vendor, so nothing loads from the internet.
+
+## TRAJECTORY, RAW DATA and LIMITS tabs
+- TRAJECTORY draws where the drone has been, in metres from HOME (the first GPS fix), coloured by height. Buttons: 3D, TOP, SIDE,
+  zoom, CLEAR PATH. Drag to turn the picture (arrow keys and + / - work too). The yellow circle is where it will be in 10 s if it keeps
+  going the way it is going; a red cross is where it would hit the ground while it is descending. The six cards show height, distance
+  from home, distance flown, 3D speed, course and how sure the position is (PREDICTED means the GPS is old and the position is a guess).
+  The numbers come from backend/app/trajectory.py. There is no compass, so this is the direction of travel, not where the nose points.
+- RAW DATA shows the newest packet as the drone sent it: the 18 fields with units and meaning. PAUSE freezes the table so you can read it,
+  COPY LINE copies the packet text. Values marked OLD are the last known GPS values (the GPS has no fix).
+- LIMITS changes when WARNING and CRITICAL alerts appear. Press SAVE LIMITS: the new limits work at once and are written to
+  config/thresholds.yaml (so they stay after a restart, and git shows the change). A wrong value (critical on the wrong side of
+  warning, text instead of a number) is refused with a message and nothing changes. UNDO CHANGES puts the saved numbers back.
+  The limits are the aerospace teammate's: agree changes with them, and commit config/thresholds.yaml so everyone has the same ones.
 
 ## LOCAL map of your testing area (free, works with no internet)
 LOCAL draws the roads, paths, buildings, water and green areas of your own testing area from a file saved from OpenStreetMap.
@@ -63,14 +78,41 @@ If GOOGLE does not work, the red note at the top of the map tells you which case
   in the browser bar (RefererNotAllowedMapError; open the page as http://localhost:8000 exactly, not 127.0.0.1).
   After changing settings in the console, wait a few minutes and press Ctrl+F5.
 
-## Run with the real ESP32 (through the bridge)
-Terminal 1 is the same backend. In Terminal 2 run the bridge instead of the simulator:  python simulator/esp32_bridge.py
-The laptop must be on the ESP32's WiFi. The bridge asks http://192.168.4.1/data five times a second, converts the values to the
-packet format and sends them to UDP port 5005, so the dashboard works exactly as with the simulator.
-Until the GPS has its first fix, the bridge sends position 0,0. The dashboard treats that as "no position yet" (the map shows
-no marker). Indoors there is usually no fix, so the GPS alert stays red: that is correct.
-The Google and TILES map pictures need internet. While the laptop is on the ESP32's WiFi it usually has none, so the map stays on
-the grid. To get Google as well, give the laptop a second connection (Ethernet or USB tethering from a phone).
+## Run with the real ESP32
+The firmware (firmware/fdr_firmware/fdr_firmware.ino) reads the sensors, logs to the SD card, and sends the 18-field packet of
+docs/packet-format.md 10 times per second over WiFi (UDP port 5005). The backend and dashboard need no change: they cannot tell it
+from the simulator.
+1. Arduino IDE, board "ESP32 Dev Module". Install the libraries Adafruit BME280 (with Adafruit Unified Sensor), SparkFun BMI270
+   and TinyGPSPlus. No SD card module wired? Set `#define USE_SD 0` near the top of the sketch.
+2. Flash it. Open the Serial Monitor (115200) and keep the board still and level while it calibrates. You want
+   "BME280 CONNECTED", "BMI270 CONNECTED" and "SYSTEM READY!". Every 2 s it prints "UDP packets: sent=... skipped=...".
+   skipped should stay 0; if not, "last skip reason" names the sensor value that was unusable.
+3. Join the laptop to the WiFi "Drone_BlackBox" (password in the .ino). The laptop loses internet; the dashboard does not need it
+   (use the GRID or LOCAL map). To use your phone's hotspot instead: set USE_PHONE_HOTSPOT 1 in the .ino and put the hotspot name and
+   password in firmware/fdr_firmware/secrets.h (create it; git ignores it):
+       #define HOTSPOT_SSID "name"
+       #define HOTSPOT_PASS "password"
+4. Start the backend only: python -m uvicorn backend.app.main:app --port 8000. Do NOT start the simulator or the bridge.
+5. Open http://localhost:8000. Expect LINK OK, PACKET RATE about 10 Hz and G-FORCE about 1.00 g at rest.
+If nothing arrives: the first time, Windows asks about the firewall: allow Python on Private AND Public networks. Stop the backend and
+run python simulator/udp_listener.py to see raw packets. If the laptop does not see the broadcast (some hotspots block it), set
+LAPTOP_IP in the .ino to the laptop's address (ipconfig).
+Things to know:
+- Battery: until the voltage divider is wired and USE_BATTERY_SENSE is 1, the battery card shows a FIXED 4.00 V placeholder.
+- Axes: do the hand-tilt test once (RAW DATA tab): level gives az about +9.81, nose up gives positive ax, right wing down gives
+  positive ay. If a sign is wrong, fix mapAxes() in the .ino and flash again.
+- GPS: indoors there is no fix (red GPS alert, empty map, TRAJECTORY waiting). Test outdoors with a clear sky; the first fix can take
+  about 30 s. Before the first fix the firmware sends position 0,0, which the dashboard treats as "no position yet".
+- SD card logs: http://192.168.4.1/files (only downloadable while the drone is still on the ground). The SD file is a richer 50 Hz CSV,
+  not the 18-field line (see docs/packet-format.md).
+- TILES and GOOGLE maps need internet. While the laptop is on the ESP32's WiFi it has none; give it a second connection
+  (Ethernet or USB tethering from a phone) if you want them.
+
+### Older firmware: the bridge
+If the ESP32 still runs the OLD sketch that serves http://192.168.4.1/data (JSON), run the bridge instead of the simulator (backend first, as usual):
+python simulator/esp32_bridge.py. It asks /data five times a second, converts the values to the packet format and sends them to UDP port
+5005. The new firmware has no /data page, so the bridge is not needed with it. To tell which firmware is on the board, open
+http://192.168.4.1/data: JSON means old (use the bridge), "not found" means new (UDP).
 
 ## Run without the dashboard (text only)
 Terminal 1 (receiver + alerts):  python -m backend.app.receiver
