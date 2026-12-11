@@ -108,6 +108,22 @@ Things to know:
 - TILES and GOOGLE maps need internet. While the laptop is on the ESP32's WiFi it has none; give it a second connection
   (Ethernet or USB tethering from a phone) if you want them.
 
+### Wiring of the current build (must match the #define lines near the top of the .ino)
+| Part | Part's pin | ESP32 pin |
+| --- | --- | --- |
+| BMI270 and BME280 (share the two I2C wires) | SDA, SCL | GPIO21, GPIO22 |
+| GPS module (NEO-7M) | TX | GPIO33 |
+| GPS module | RX | not connected |
+| GPS module | VCC, GND | VIN (5 V via USB), GND |
+| microSD module | CS | GPIO27 |
+| microSD module | SCK | GPIO25 |
+| microSD module | MISO | GPIO26 |
+| microSD module | MOSI | GPIO23 |
+| Battery voltage divider (later) | middle of the divider | GPIO34 (USE_BATTERY_SENSE 1) |
+If you rewire anything, change the matching #define in the .ino, flash again, and update this table.
+The dashboard data does not depend on the SD card: if the card is missing or the SD pins are wrong, the Serial Monitor says
+"MicroSD not detected" and the live packets still go out.
+
 ### Older firmware: the bridge
 If the ESP32 still runs the OLD sketch that serves http://192.168.4.1/data (JSON), run the bridge instead of the simulator (backend first, as usual):
 python simulator/esp32_bridge.py. It asks /data five times a second, converts the values to the packet format and sends them to UDP port

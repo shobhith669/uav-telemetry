@@ -57,14 +57,18 @@ const char INFO_PAGE[] PROGMEM =
   "<p><a style=\"color:#7dd3fc\" href=\"/files\">SD card log files (JSON list)</a></p>"
   "</body></html>";
 
-// ========== PINS / ADDRESSES (UNCHANGED FROM V3) ==========
-#define SD_CS 5
-#define GPS_RX 16
-#define GPS_TX 17
+// ========== PINS / ADDRESSES ==========
+// Wiring of the current build (changed from V3 on 11 Dec 2026; keep README.md "Wiring" in step with this):
+//   GPS module TX -> ESP32 GPIO33 (GPS_RX is the ESP32 pin that RECEIVES). The GPS module's RX is not connected.
+//   SD card: CS = GPIO27, SCK = GPIO25, MISO = GPIO26, MOSI = GPIO23.
+//   BMI270 and BME280 share the I2C pins SDA = GPIO21, SCL = GPIO22.
+#define SD_CS 27
+#define GPS_RX 33
+#define GPS_TX 17            // not wired (the NEO-7M is only listened to), but the serial port needs a pin number
 #define I2C_SDA 21
 #define I2C_SCL 22
-#define SPI_SCK_PIN 18
-#define SPI_MISO_PIN 19
+#define SPI_SCK_PIN 25
+#define SPI_MISO_PIN 26
 #define SPI_MOSI_PIN 23
 #define BME_ADDR 0x76
 #define IMU_ADDR 0x69

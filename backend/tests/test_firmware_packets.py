@@ -6,6 +6,7 @@ and moving at 6.7 m/s. If someone changes the packet in the firmware or in the p
 tests tell them before the drone does.
 """
 import dataclasses
+import re
 from pathlib import Path
 
 from backend.app.parser import Packet, parse_packet
@@ -40,3 +41,17 @@ def test_the_field_list_in_the_sketch_matches_the_parser():
     text = INO.read_text(encoding="utf-8", errors="replace")
     names = ",".join(f.name for f in dataclasses.fields(Packet))
     assert names in text, "the packet field list in fdr_firmware.ino differs from backend/app/parser.py"
+
+
+def test_no_two_wires_share_a_pin_and_the_pins_can_do_their_job():
+    """A rewiring mistake in the #define lines (two wires on one pin, an output on an input-only pin) is caught here."""
+    text = INO.read_text(encoding="utf-8", errors="replace")
+    pins = {name: int(num) for name, num in re.findall(r"^#define\s+(SD_CS|GPS_RX|GPS_TX|I2C_SDA|I2C_SCL|SPI_SCK_PIN|SPI_MISO_PIN|SPI_MOSI_PIN|BATT_PIN)\s+(\d+)", text, re.M)}
+    assert len(pins) == 9, pins
+    assert len(set(pins.values())) == len(pins), "two wires use the same pin: " + str(pins)
+    input_only = range(34, 40)        # GPIO34 to GPIO39 can only read
+    flash_pins = range(6, 12)         # GPIO6 to GPIO11 are the ESP32's own flash memory
+    for name, pin in pins.items():
+        assert pin not in flash_pins, name + " is on a flash pin"
+        if name not in ("GPS_RX", "SPI_MISO_PIN", "BATT_PIN"):         # these three only read
+            assert pin not in input_only, name + " must be able to send but GPIO" + str(pin) + " is input-only"
