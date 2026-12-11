@@ -108,6 +108,14 @@ The simulator copies this behaviour: it changes the GPS fields once per second.
 
 The firmware never sends `nan`, `inf`, empty fields or invented numbers. If a sensor read fails, it skips sending that packet but still adds 1 to `seq`. The laptop sees this as a lost packet. If we later need to report which sensor failed, a status field will be added at the end in version 2.
 
+## Where the current firmware differs from this document
+
+`firmware/fdr_firmware/fdr_firmware.ino` follows this document, with three known exceptions:
+
+- **Before the very first GPS fix** there is no "last known" position, so it sends `lat` = 0, `lon` = 0, `alt_gps_m` = 0, `speed_mps` = 0 with `fix` = 0. The dashboard map ignores a 0,0 position without a fix.
+- **Battery:** until the voltage divider is wired and `USE_BATTERY_SENSE` is set to 1, `vbat_v` is a fixed placeholder (`BATT_PLACEHOLDER_V`, 4.00 V), not a measurement. This is the one invented number, kept so the backend does not reject every packet.
+- **The microSD log is not these lines.** It is a richer CSV at 50 Hz (peak g, event flags, UTC time, with a header line). Replaying it through the backend will need a small converter, or a change to log these 18-field lines instead.
+
 ## Rules
 
 1. Never reorder the fields.
@@ -142,3 +150,4 @@ The BMI270 has no magnetometer, so yaw cannot be measured directly. That is why 
 | --- | --- | --- |
 | 1 | 21 Nov 2026 | First version, 18 fields. Axes, no-fix behaviour and sensor failure behaviour decided |
 | 1 | 21 Nov 2026 | GPS module is now the NEO-7M. GPS update rate and heading wording updated. Field list unchanged |
+| 1 | 23 Nov 2026 | Firmware merged with the V4 black-box code. Added "Where the current firmware differs from this document". Field list unchanged |

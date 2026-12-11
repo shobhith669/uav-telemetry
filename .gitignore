@@ -1,3 +1,4 @@
+# Python and editor files
 .venv/
 __pycache__/
 *.pyc
@@ -11,4 +12,7 @@ data/processed/*
 !data/processed/.gitkeep
 
 # WiFi passwords and other secrets in firmware
-firmware/**/secrets.hconfig/google_maps_key.txt
+firmware/**/secrets.h
+
+# The Google Maps key. The repository is public: this file must NEVER be committed.
+config/google_maps_key.txt

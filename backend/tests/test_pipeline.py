@@ -6,6 +6,7 @@ TELEMETRY_FIELDS = [
     "type", "version", "seq", "t_ms", "rx_unix_ms", "vbat_v", "lat", "lon", "fix", "sats",
     "speed_mps", "alt_rel_m", "vspeed_mps", "roll_deg", "pitch_deg", "heading_deg",
     "heading_valid", "accel_total_g", "temp_c", "packets_lost", "packets_invalid", "alerts",
+    "traj", "raw",   # added in version 1.1 (RAW DATA and TRAJECTORY tabs); see docs/websocket-message.md
 ]
 
 
@@ -99,3 +100,23 @@ def test_garbage_does_not_count_as_a_live_link():
     feed(p, 0, now_s=10.0)
     p.handle_datagram(b"garbage", 1, 11.0)  # arrives, but is not a good packet
     assert p.check_link(11.1, 1) is not None
+
+
+def test_raw_is_the_18_fields_exactly_as_sent():
+    msg = feed(Pipeline(), 3)
+    assert len(msg["raw"]) == 18
+    assert msg["raw"][0] == "3" and msg["raw"][1] == "300"
+    assert msg["raw"][11] == "12.923700"          # not rounded, not changed: the text the drone sent
+    assert all(isinstance(x, str) for x in msg["raw"])
+
+
+def test_a_failing_trajectory_does_not_stop_the_telemetry():
+    p = Pipeline()
+
+    def boom(pkt, telem):
+        raise RuntimeError("test")
+
+    p.trajectory.update = boom
+    msg = feed(p, 0)
+    assert msg is not None and msg["type"] == "telemetry"
+    assert msg["traj"] is None

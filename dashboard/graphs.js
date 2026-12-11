@@ -483,6 +483,11 @@ const Graphs = (() => {
     setInterval(() => { if (dirty && visible) { dirty = false; render(); } }, REFRESH_MS);
   }
 
+  // The LIMITS tab calls this after it saved new limits, so the warning and critical zones move at once.
+  function reloadLimits() {
+    fetch("/api/thresholds").then((r) => r.json()).then((cfg) => { thresholds = cfg; dirty = true; }).catch(() => {});
+  }
+
   init();
-  return { add, touch, show, hide };
+  return { add, touch, show, hide, reloadLimits };
 })();

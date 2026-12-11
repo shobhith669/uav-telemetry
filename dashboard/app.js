@@ -1,7 +1,8 @@
 "use strict";
 
 /* Black Box dashboard, Steps 4 to 6.
-   (The GRAPHS tab is in graphs.js and the MAP tab is in map.js. Both are loaded before this file.)
+   (The GRAPHS tab is in graphs.js, the MAP tab in map.js, and the TRAJECTORY, RAW DATA and LIMITS tabs in datatabs.js.
+   All three files are loaded before this file.)
    1. Open a WebSocket to the backend (ws://localhost:8000/ws).
    2. Every message that arrives updates `state`.
    3. render() redraws everything from `state`: header, caution band, the 3D simulation, the nine cards,
@@ -510,6 +511,9 @@ function render() {
   renderLink();
   renderRecord();
   Graphs.touch();       // the strips on the GRAPHS tab take their colours from the same state
+  TrajTab.touch();
+  RawTab.touch();
+  LimitsTab.touch();
   FlightMap.touch({
     live: isLive(), veilText: veilText(), overall: overall(), alerts: state.alerts,
     headingValid: !!(state.last && state.last.heading_valid),
@@ -534,6 +538,9 @@ function applyTelemetry(msg) {
   if (state.rx.length > 20) state.rx.shift();
   Graphs.add(msg);                              // the GRAPHS tab keeps the history
   FlightMap.add(msg);                           // the MAP tab keeps the track
+  TrajTab.add(msg);                             // the TRAJECTORY tab keeps the 3D path
+  RawTab.add(msg);                              // the RAW DATA tab shows the newest packet
+  LimitsTab.add(msg);                           // the LIMITS tab shows the live value next to each limit
 }
 
 function handle(msg) {
@@ -620,7 +627,7 @@ document.querySelectorAll("[data-cam]").forEach((b) => b.addEventListener("click
 }));
 
 // ---------- tabs ----------
-const TABS = { flight: "pane-flight", graphs: "pane-graphs", map: "pane-map" };
+const TABS = { flight: "pane-flight", graphs: "pane-graphs", map: "pane-map", traj: "pane-traj", raw: "pane-raw", limits: "pane-limits" };
 
 function selectTab(name) {
   activeTab = name;
@@ -629,9 +636,13 @@ function selectTab(name) {
     $("tab-" + tab).classList.toggle("on", tab === name);
     $("tab-" + tab).setAttribute("aria-pressed", String(tab === name));
   }
+  try { $("tab-" + name).scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e) { /* older browser: no problem */ }
   $("gtools").hidden = name !== "graphs";
   if (name === "graphs") Graphs.show(); else Graphs.hide();
   if (name === "map") FlightMap.show(); else FlightMap.hide();
+  if (name === "traj") TrajTab.show(); else TrajTab.hide();
+  if (name === "raw") RawTab.show(); else RawTab.hide();
+  if (name === "limits") LimitsTab.show(); else LimitsTab.hide();
   history.replaceState(null, "", name === "flight" ? location.pathname : "#" + name);  // a refresh keeps the tab
   paintFocus();
 }
@@ -662,6 +673,13 @@ fetch("/api/thresholds").then((r) => r.json()).then((cfg) => {
   if (cfg && cfg.tilt) { state.tilt = { warn: cfg.tilt.warning_above, crit: cfg.tilt.critical_above }; render(); }
 }).catch(() => {});
 
+// After the LIMITS tab saves new limits, the tilt marks and the graph zones must use them too.
+LimitsTab.onSaved = (cfg) => {
+  if (cfg && cfg.tilt) state.tilt = { warn: cfg.tilt.warning_above, crit: cfg.tilt.critical_above };
+  Graphs.reloadLimits();
+  render();
+};
+
 // ---------- connection ----------
 function connect() {
   const ws = new WebSocket(WS_URL);
@@ -681,5 +699,4 @@ function connect() {
 render();
 connect();
 setInterval(renderLastPacket, 250);
-if (location.hash === "#graphs") selectTab("graphs");
-else if (location.hash === "#map") selectTab("map");
+if (TABS[location.hash.slice(1)]) selectTab(location.hash.slice(1));   // a refresh keeps the tab
